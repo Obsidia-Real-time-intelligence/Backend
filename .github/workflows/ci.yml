@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint · Typecheck · Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install ruff pytest
+
+      - name: Lint with ruff
+        run: ruff check src/ scripts/ --output-format=github
+        continue-on-error: true   # don't block early — we'll tighten later
+
+      - name: Format check
+        run: ruff format --check src/ scripts/
+        continue-on-error: true
+
+      - name: Run tests
+        run: |
+          if [ -d tests ]; then
+            pytest tests/ -v --tb=short
+          else
+            echo "No tests/ directory yet — skipping"
+          fi
+
+      - name: Smoke test FastAPI imports
+        run: |
+          python -c "from src.dashboard.app import app; print('FastAPI imports OK')"
+
+      - name: Smoke test backtest executor
+        run: |
+          python -c "
+          from src.services.dsl_executor import precompute, parse_conditions, evaluate_condition
+          from src.services.ohlcv_reader import list_available
+          print('All backend services import cleanly')
+          "
+
+  security:
+    name: Security audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pip-audit
+        run: pip install pip-audit
+      - name: Audit dependencies
+        run: pip-audit -r requirements.txt --desc on
+        continue-on-error: true   # don't block on known-CVEs we can't patch yet
