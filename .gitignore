@@ -1,0 +1,61 @@
+# ── Secrets ─────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# ── Python ──────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+venv/
+.venv/
+env/
+.python-version
+
+# ── Testing & coverage ──────────────────────────────────────
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# ── Data (regeneratable; pull via scripts/pull_ohlcv.py) ────
+data/ohlcv/
+data/ohlcv_cache/
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/*.parquet
+data/*.json
+data/*.csv
+data/*.png
+data/*.md
+data/__init__.py
+
+# ── Node (jupiter-perps-service if used) ───────────────────
+node_modules/
+*.log
+
+# ── Editors / OS ────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+.claude/
+
+# ── IDE / build artifacts ───────────────────────────────────
+*.tsbuildinfo
+.next/
+.vercel/

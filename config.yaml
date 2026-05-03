@@ -1,0 +1,140 @@
+token: SOL
+pair: SOL/USDT
+exchange: binance
+
+intervals:
+  price_seconds: 60             # check every 60s for 15m candle trading
+  funding_seconds: 300
+  oi_seconds: 900
+  sentiment_seconds: 3600
+  macro_seconds: 14400
+
+technical:
+  rsi_period: 14
+  rsi_overbought: 70
+  rsi_oversold: 30
+  ema_fast: 50
+  ema_slow: 200
+  bollinger_period: 20
+  bollinger_std: 2
+  divergence_lookback: 10
+  macd_fast: 12
+  macd_slow: 26
+  macd_signal: 9
+  atr_period: 14
+  volume_sma_period: 20
+  volume_spike_multiplier: 2.0
+  ichimoku_tenkan: 9
+  ichimoku_kijun: 26
+  ichimoku_senkou: 52
+  sr_cluster_atr_factor: 0.5
+  fib_lookback: 100
+
+derivatives:
+  funding_rate_warning: 0.03
+  funding_rate_critical: 0.05
+  oi_change_threshold: 10
+  long_short_skew_threshold: 65
+
+sentiment:
+  fear_greed_extreme_greed: 75
+  fear_greed_extreme_fear: 25
+
+macro:
+  dxy_change_threshold: 1.0
+
+mtf:
+  timeframes:
+    - "15m"
+    - "1h"
+    - "4h"
+    - "1d"
+
+ai:
+  enabled: true
+  min_interval_seconds: 300       # analyze every 5 min (aligns with 15m candle pace)
+  include_trade_setup: true
+
+confluence:
+  scores:
+    rsi_divergence: 2
+    macd_divergence: 2
+    funding_warning: 2
+    funding_critical: 3
+    oi_rising: 1
+    extreme_greed: 1
+    smc_liquidity_sweep: 3
+    dxy_rising: 1
+    vwap_rejection: 1
+    volume_anomaly: 2
+    ichimoku_cloud: 1
+    sr_level_test: 2
+    order_block: 2
+    long_short_skew: 2
+    mtf_alignment: 3
+    rapid_price_change: 3
+  thresholds:
+    yellow: 5
+    orange: 9
+    red: 15
+
+paper_trading:
+  initial_balance_sol: 100
+  position_size_pct: 20
+  min_confidence_pct: 30
+  min_signals: 3
+
+alerts:
+  cooldown_minutes: 60          # min time between STRONG alerts
+  watch_cooldown_minutes: 120   # min time between WATCH alerts
+  max_per_hour: 4               # max total alerts per hour
+  strong_confidence: 50         # 50%+ → full STRONG SIGNAL alert
+  watch_confidence: 30          # 30-50% → light WATCHLIST alert
+                                # below 30% → no alert (silent)
+
+futures:
+  enabled: false                    # flip to true when ready to go live
+  dry_run: true                     # logs trades but doesn't execute (set false for real $)
+  leverage: 3
+  max_position_pct: 60              # % of USDT balance per trade — proven 84% WR strategy
+  max_daily_loss_usdt: 100          # circuit breaker — stops trading after $100 daily loss
+  min_balance_usdt: 50              # won't trade if balance drops below this
+
+ranger:
+  enabled: false
+  dry_run: true
+  leverage: 3
+  max_position_pct: 60
+  collateral_usdc: 100              # USDC per trade
+  max_daily_loss_usdc: 100
+  slippage_bps: 100                 # 1% slippage tolerance
+  sor_base_url: "https://sor-api.ranger.finance"
+  data_base_url: "https://data-api.ranger.finance"
+  rpc_url: "https://api.mainnet-beta.solana.com"
+  initial_deposit_usdc: 0
+
+spike_swap:
+  # ── TIGHTENED v2 (post-bug-fix): 51% of v1 trades timed out, leaking $596
+  # Fix strategy: stricter entry, faster exit, smaller losses
+  drop_from_high_pct: 0.5         # was 0.3 — stricter entry, only confirmed spikes
+  target_drop_usd: 0.40           # was 0.50 — faster, more frequent wins
+  sell_pct: 1.0                   # sell 100% of SOL
+  max_hold_seconds: 900           # was 3600 — 15min max. If revert hasn't happened, it's not coming
+  stop_loss_usd: 0.80             # was 1.00 — cut losses faster
+  cooldown_seconds: 180           # was 120 — slightly longer between trades
+  min_range_usd: 0.50             # was 0.30 — only trade in livelier sessions
+  high_reset_seconds: 180         # reset running high after 3 min
+  swap_fee_pct: 0.18              # Jupiter actual fee ~0.15-0.20% per swap
+
+polymarket:
+  enabled: true
+  scan_interval_seconds: 30
+  min_profit_per_share: 0.01      # minimum $0.01 profit to trigger
+  max_position_usd: 50            # max USD per side per trade
+  min_liquidity_shares: 100       # skip if ask size < 100 shares
+  max_markets_to_scan: 500
+  auto_execute: false             # set true to auto-trade (start with false!)
+
+dashboard:
+  host: "0.0.0.0"
+  port: 8000

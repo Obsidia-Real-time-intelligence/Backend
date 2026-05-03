@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SOL Trading Intelligence</title>
+    <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace; background: #0a0a0f; color: #e0e0e0; }
+        .layout { display: grid; grid-template-columns: 260px 1fr 280px; grid-template-rows: auto 1fr; min-height: 100vh; }
+        .header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; border-bottom: 1px solid #1e1e2e; background: #0d0d14; }
+        h1 { font-size: 1.1rem; color: #fff; }
+        .header-right { display: flex; align-items: center; gap: 12px; }
+        .last-update { color: #666; font-size: 0.75rem; }
+        .version-badge { background: #1e3a5f; color: #60a5fa; padding: 2px 8px; border-radius: 8px; font-size: 0.65rem; }
+
+        /* Live Prices */
+        .live-prices { display: flex; gap: 20px; align-items: center; }
+        .live-price-item { display: flex; align-items: center; gap: 6px; padding: 4px 12px; background: #12121a; border-radius: 8px; border: 1px solid #1e1e2e; }
+        .live-label { font-size: 0.65rem; color: #666; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+        .live-value { font-size: 1rem; font-weight: bold; color: #fff; font-family: 'SF Mono', 'Fira Code', monospace; }
+        .live-change { font-size: 0.75rem; font-weight: 600; }
+        .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #22c55e; animation: pulse-dot 2s infinite; }
+        .live-flash { animation: price-flash 0.5s ease-out; }
+        @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+        @keyframes price-flash { 0% { background: #ffffff15; } 100% { background: transparent; } }
+
+        /* Left Panel */
+        .left-panel { background: #0d0d14; border-right: 1px solid #1e1e2e; padding: 12px; overflow-y: auto; }
+        .panel-section { margin-bottom: 16px; }
+        .panel-title { font-size: 0.7rem; color: #555; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; font-weight: 600; }
+
+        /* Action Recommendation */
+        .action-card { text-align: center; padding: 18px 12px; border-radius: 10px; margin-bottom: 12px; }
+        .action-card.buy { background: linear-gradient(135deg, #0a2a0a, #0a3b15); border: 1px solid #22c55e44; }
+        .action-card.sell { background: linear-gradient(135deg, #2a0a0a, #3b0a15); border: 1px solid #ef444444; }
+        .action-card.wait { background: linear-gradient(135deg, #1a1a0a, #2a2a15); border: 1px solid #eab30844; }
+        .action-label { font-size: 0.65rem; color: #888; text-transform: uppercase; letter-spacing: 2px; }
+        .action-text { font-size: 1.8rem; font-weight: 900; margin: 6px 0; }
+        .action-text.buy { color: #22c55e; }
+        .action-text.sell { color: #ef4444; }
+        .action-text.wait { color: #eab308; }
+        .action-reason { font-size: 0.72rem; color: #999; line-height: 1.4; }
+
+        /* Score Card */
+        .score-card { display: flex; align-items: center; gap: 12px; padding: 12px; background: #12121a; border-radius: 8px; margin-bottom: 10px; }
+        .score-number { font-size: 2rem; font-weight: bold; line-height: 1; }
+        .score-meta { flex: 1; }
+        .score-tier { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; }
+        .tier-green { color: #22c55e; }
+        .tier-yellow { color: #eab308; }
+        .tier-orange { color: #f97316; }
+        .tier-red { color: #ef4444; }
+        .direction-badge { display: inline-block; padding: 2px 8px; border-radius: 5px; font-weight: bold; font-size: 0.65rem; margin-top: 4px; }
+        .direction-bearish { background: #3b0a0a; color: #ef4444; }
+        .direction-bullish { background: #0a3b0a; color: #22c55e; }
+        .direction-neutral { background: #1e1e2e; color: #888; }
+
+        /* Price */
+        .price-row { display: flex; align-items: baseline; gap: 8px; margin-bottom: 12px; padding: 0 4px; }
+        .price-number { font-size: 1.5rem; font-weight: bold; color: #fff; }
+        .price-change { font-size: 0.85rem; }
+        .positive { color: #22c55e; }
+        .negative { color: #ef4444; }
+
+        /* MTF */
+        .mtf-grid { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 4px; margin-bottom: 4px; }
+        .mtf-item { text-align: center; padding: 6px 2px; background: #12121a; border-radius: 5px; font-size: 0.7rem; }
+        .mtf-label { color: #555; font-size: 0.6rem; }
+        .mtf-trend { font-weight: bold; margin-top: 1px; }
+        .trend-bullish { color: #22c55e; }
+        .trend-bearish { color: #ef4444; }
+        .trend-neutral, .trend-unknown { color: #555; }
+
+        /* Signal list */
+        .signal-list { list-style: none; }
+        .signal-item { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; border-radius: 3px; margin-bottom: 1px; font-size: 0.72rem; }
+        .signal-name { flex: 1; }
+        .signal-score { background: #1e3a5f; color: #60a5fa; padding: 1px 7px; border-radius: 8px; font-size: 0.65rem; font-weight: bold; }
+        .signal-inactive { color: #2a2a2a; }
+        .signal-details { color: #555; font-size: 0.6rem; margin-top: 1px; }
+
+        /* Center - Charts */
+        .center-panel { display: flex; flex-direction: column; overflow: hidden; }
+        .chart-toolbar { display: flex; gap: 6px; padding: 8px 12px; border-bottom: 1px solid #1e1e2e; background: #0d0d14; align-items: center; }
+        .tf-btn { background: #1e1e2e; border: none; color: #888; padding: 4px 12px; border-radius: 5px; cursor: pointer; font-size: 0.75rem; }
+        .tf-btn.active { background: #1e3a5f; color: #60a5fa; }
+        .tf-btn:hover { background: #252535; }
+        .toolbar-divider { width: 1px; height: 16px; background: #1e1e2e; margin: 0 4px; }
+        .overlay-toggle { background: none; border: 1px solid #1e1e2e; color: #666; padding: 3px 8px; border-radius: 4px; cursor: pointer; font-size: 0.65rem; }
+        .overlay-toggle.active { border-color: #1e3a5f; color: #60a5fa; }
+
+        #main-chart { flex: 3; min-height: 300px; }
+        #rsi-chart { flex: 1; min-height: 120px; border-top: 1px solid #1e1e2e; }
+        #macd-chart { flex: 1; min-height: 120px; border-top: 1px solid #1e1e2e; }
+        .chart-label { position: absolute; top: 4px; left: 8px; font-size: 0.65rem; color: #444; z-index: 10; pointer-events: none; }
+        .chart-wrapper { position: relative; flex: 1; display: flex; flex-direction: column; }
+        .sub-chart-wrapper { position: relative; }
+
+        /* Right Panel */
+        .right-panel { background: #0d0d14; border-left: 1px solid #1e1e2e; padding: 12px; overflow-y: auto; }
+
+        /* AI Analysis */
+        .ai-card { background: #12121a; border: 1px solid #1e3a5f; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+        .ai-header { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+        .ai-badge { background: #1e3a5f; color: #60a5fa; padding: 2px 6px; border-radius: 6px; font-size: 0.65rem; }
+        .ai-commentary { font-size: 0.75rem; color: #ccc; line-height: 1.5; }
+        .ai-confidence { font-size: 0.7rem; color: #888; margin-top: 6px; }
+        .trade-setup { background: #0a1a0a; border: 1px solid #1a3a1a; border-radius: 6px; padding: 8px; margin-top: 8px; }
+        .trade-setup.short { background: #1a0a0a; border-color: #3a1a1a; }
+        .setup-row { display: flex; justify-content: space-between; font-size: 0.72rem; padding: 2px 0; }
+        .setup-label { color: #888; }
+        .setup-value { font-weight: bold; }
+
+        /* Levels */
+        .level-item { display: flex; justify-content: space-between; padding: 3px 6px; font-size: 0.72rem; border-radius: 3px; margin-bottom: 2px; }
+        .level-support { border-left: 2px solid #22c55e; }
+        .level-resistance { border-left: 2px solid #ef4444; }
+
+        /* Paper Trading */
+        .paper-card { background: #12121a; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+        .paper-balance { font-size: 1.3rem; font-weight: bold; color: #fff; }
+        .paper-return { font-size: 0.85rem; margin-top: 2px; }
+        .paper-stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+        .paper-stat { text-align: center; padding: 6px; background: #0a0a0f; border-radius: 5px; }
+        .paper-stat-val { font-size: 0.85rem; font-weight: bold; }
+        .paper-stat-label { font-size: 0.6rem; color: #555; text-transform: uppercase; }
+        .paper-position { background: #0a0a0f; border-radius: 5px; padding: 8px; margin-top: 8px; }
+        .paper-trade { padding: 4px 0; border-bottom: 1px solid #1a1a25; font-size: 0.7rem; }
+        .confidence-bar { width: 100%; height: 6px; background: #1e1e2e; border-radius: 3px; overflow: hidden; margin-top: 4px; }
+        .confidence-fill { height: 100%; border-radius: 3px; transition: width 0.5s; }
+
+        /* Scoreboard */
+        .scoreboard-card { background: #12121a; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+        .sb-leader { text-align: center; font-size: 0.8rem; font-weight: bold; color: #eab308; padding: 6px; background: #1a1a0a; border-radius: 6px; margin-bottom: 10px; }
+        .sb-compare { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; }
+        .sb-vs { color: #333; font-size: 0.7rem; font-weight: bold; }
+        .sb-trader { text-align: center; padding: 8px 4px; background: #0a0a0f; border-radius: 6px; border: 1px solid #1e1e2e; }
+        .sb-winning { border-color: #eab30844; background: #0f0f0a; }
+        .sb-trader-name { font-size: 0.7rem; color: #888; font-weight: 600; margin-bottom: 4px; }
+        .sb-balance { font-size: 0.95rem; font-weight: bold; }
+        .sb-return { font-size: 0.75rem; font-weight: 600; }
+        .sb-stats { font-size: 0.6rem; color: #555; margin-top: 4px; display: flex; justify-content: center; gap: 8px; }
+        .sb-position { font-size: 0.6rem; margin-top: 4px; font-weight: 600; }
+
+        /* Alerts */
+        .alert-list { max-height: 250px; overflow-y: auto; }
+        .alert-item { padding: 6px; border-bottom: 1px solid #1a1a25; font-size: 0.72rem; }
+        .alert-tier { display: inline-block; padding: 1px 5px; border-radius: 4px; font-size: 0.6rem; font-weight: bold; text-transform: uppercase; }
+        .alert-tier-yellow { background: #42350a; color: #eab308; }
+        .alert-tier-orange { background: #43200a; color: #f97316; }
+        .alert-tier-red { background: #3b0a0a; color: #ef4444; }
+        .alert-time { color: #444; font-size: 0.6rem; }
+
+        @media (max-width: 1200px) {
+            .layout { grid-template-columns: 1fr; }
+            .left-panel, .right-panel { border: none; border-bottom: 1px solid #1e1e2e; }
+        }
+    </style>
+</head>
+<body>
+    <div class="layout">
+        <!-- Header -->
+        <div class="header">
+            <h1>SOL Trading Intelligence</h1>
+            <div class="live-prices">
+                <div class="live-price-item" id="sol-ticker">
+                    <span class="live-label">SOL</span>
+                    <span class="live-value" id="sol-price">{% if ticker %}${{ "%.2f" | format(ticker.last) }}{% else %}--{% endif %}</span>
+                    <span class="live-change {% if ticker and ticker.change_24h >= 0 %}positive{% elif ticker %}negative{% endif %}" id="sol-change">{% if ticker %}{{ "%+.1f" | format(ticker.change_24h) }}%{% endif %}</span>
+                    <span class="live-dot" id="sol-dot"></span>
+                </div>
+                <div class="live-price-item" id="btc-ticker">
+                    <span class="live-label">BTC</span>
+                    <span class="live-value" id="btc-price">--</span>
+                    <span class="live-change" id="btc-change"></span>
+                </div>
+            </div>
+            <div class="header-right">
+                <span class="version-badge">v2.1</span>
+                <span class="last-update" id="last-update">{% if last_update %}{{ last_update }}{% endif %}</span>
+            </div>
+        </div>
+
+        <!-- Left Panel -->
+        <div class="left-panel">
+            <!-- ACTION RECOMMENDATION -->
+            {% set action = "wait" %}
+            {% set action_reason = "No strong setup — stay flat" %}
+            {% if confluence and confluence.tier in ['orange', 'red'] %}
+                {% if confluence.direction == 'bearish' %}
+                    {% set action = "sell" %}
+                    {% set action_reason = confluence.total_score|string + " confluence signals align bearish. " + confluence.active_signals|length|string + " active signals confirm sell pressure." %}
+                {% elif confluence.direction == 'bullish' %}
+                    {% set action = "buy" %}
+                    {% set action_reason = confluence.total_score|string + " confluence signals align bullish. " + confluence.active_signals|length|string + " active signals confirm buying opportunity." %}
+                {% endif %}
+            {% elif confluence and confluence.tier == 'yellow' %}
+                {% if confluence.direction == 'bearish' %}
+                    {% set action = "sell" %}
+                    {% set action_reason = "Moderate bearish setup forming. Watch for more confirmation before heavy positioning." %}
+                {% elif confluence.direction == 'bullish' %}
+                    {% set action = "buy" %}
+                    {% set action_reason = "Moderate bullish setup forming. Watch for more confirmation before heavy positioning." %}
+                {% endif %}
+            {% endif %}
+
+            <div class="action-card {{ action }}">
+                <div class="action-label">Recommendation</div>
+                <div class="action-text {{ action }}">
+                    {% if action == 'buy' %}BUY{% elif action == 'sell' %}SELL{% else %}WAIT{% endif %}
+                </div>
+                {% if confluence and confluence.confidence_pct %}
+                <div style="font-size:0.85rem;font-weight:bold;margin:4px 0;color:{{ '#22c55e' if confluence.confidence_pct >= 60 else '#eab308' if confluence.confidence_pct >= 35 else '#666' }}">
+                    {{ "%.0f" | format(confluence.confidence_pct) }}% confident
+                </div>
+                <div class="confidence-bar">
+                    <div class="confidence-fill" style="width:{{ confluence.confidence_pct }}%;background:{{ '#22c55e' if confluence.confidence_pct >= 60 else '#eab308' if confluence.confidence_pct >= 35 else '#555' }}"></div>
+                </div>
+                {% endif %}
+                <div class="action-reason" style="margin-top:6px;">{{ action_reason }}</div>
+            </div>
+
+            <!-- Score + Price -->
+            <div class="score-card tier-{{ confluence.tier if confluence else 'green' }}">
+                <div class="score-number">{{ confluence.total_score if confluence else 0 }}</div>
+                <div class="score-meta">
+                    <div class="score-tier">{{ confluence.tier if confluence else 'green' }}</div>
+                    {% if confluence %}
+                    <div class="direction-badge direction-{{ confluence.direction }}">{{ confluence.direction | upper }}</div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="price-row">
+                {% if ticker %}
+                <span class="price-number" id="panel-sol-price">${{ "%.2f" | format(ticker.last) }}</span>
+                <span class="price-change {{ 'positive' if ticker.change_24h >= 0 else 'negative' }}" id="panel-sol-change">{{ "%+.1f" | format(ticker.change_24h) }}%</span>
+                {% else %}
+                <span class="price-number">--</span>
+                {% endif %}
+            </div>
+
+            <!-- Multi-Timeframe -->
+            {% if mtf %}
+            <div class="panel-section">
+                <div class="panel-title">Multi-Timeframe</div>
+                <div class="mtf-grid">
+                    <div class="mtf-item">
+                        <div class="mtf-label">15m</div>
+                        <div class="mtf-trend trend-{{ mtf.trend_15m }}">{{ mtf.trend_15m | upper }}</div>
+                    </div>
+                    <div class="mtf-item">
+                        <div class="mtf-label">1H</div>
+                        <div class="mtf-trend trend-{{ mtf.trend_1h }}">{{ mtf.trend_1h | upper }}</div>
+                    </div>
+                    <div class="mtf-item">
+                        <div class="mtf-label">4H</div>
+                        <div class="mtf-trend trend-{{ mtf.trend_4h }}">{{ mtf.trend_4h | upper }}</div>
+                    </div>
+                    <div class="mtf-item">
+                        <div class="mtf-label">1D</div>
+                        <div class="mtf-trend trend-{{ mtf.trend_1d }}">{{ mtf.trend_1d | upper }}</div>
+                    </div>
+                </div>
+                <div style="text-align:center;font-size:0.65rem;color:#666;margin-top:3px;">
+                    {{ mtf.alignment | upper }}
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Signals -->
+            <div class="panel-section">
+                <div class="panel-title">Signals ({{ confluence.active_signals|length if confluence else 0 }}/{{ confluence.signals|length if confluence else 0 }})</div>
+                <ul class="signal-list">
+                    {% if confluence %}
+                        {% for s in confluence.signals %}
+                        <li class="signal-item">
+                            <div>
+                                <div class="signal-name {% if not s.active %}signal-inactive{% endif %}">
+                                    {% if s.active %}✅{% else %}⬜{% endif %} {{ s.name }}
+                                </div>
+                                {% if s.details and s.active %}
+                                <div class="signal-details">{{ s.details }}</div>
+                                {% endif %}
+                            </div>
+                            {% if s.active %}
+                            <span class="signal-score">+{{ s.score }}</span>
+                            {% endif %}
+                        </li>
+                        {% endfor %}
+                    {% else %}
+                        <li class="signal-item signal-inactive">No data yet</li>
+                    {% endif %}
+                </ul>
+            </div>
+        </div>
+
+        <!-- Center - Charts -->
+        <div class="center-panel">
+            <div class="chart-toolbar">
+                <button class="tf-btn active" data-tf="15m">15m</button>
+                <button class="tf-btn" data-tf="1h">1H</button>
+                <button class="tf-btn" data-tf="4h">4H</button>
+                <button class="tf-btn" data-tf="1d">1D</button>
+                <div class="toolbar-divider"></div>
+                <button class="overlay-toggle active" id="toggle-ema">EMA</button>
+                <button class="overlay-toggle active" id="toggle-bb">BB</button>
+                <button class="overlay-toggle" id="toggle-vwap">VWAP</button>
+            </div>
+            <div class="chart-wrapper">
+                <div id="main-chart"></div>
+            </div>
+            <div class="sub-chart-wrapper">
+                <span class="chart-label">RSI (14)</span>
+                <div id="rsi-chart"></div>
+            </div>
+            <div class="sub-chart-wrapper">
+                <span class="chart-label">MACD (12,26,9)</span>
+                <div id="macd-chart"></div>
+            </div>
+        </div>
+
+        <!-- Right Panel -->
+        <div class="right-panel">
+            <!-- Scoreboard: Rules vs AI -->
+            <div class="panel-section">
+                <div class="panel-title" style="display:flex;justify-content:space-between;align-items:center;">
+                    <span>Scoreboard</span>
+                    <a href="/scoreboard" style="font-size:0.6rem;color:#60a5fa;text-decoration:none;">Full View →</a>
+                </div>
+                {% if scoreboard %}
+                <div class="scoreboard-card">
+                    <!-- Leader banner -->
+                    <div class="sb-leader">
+                        {% if scoreboard.leader == 'rules' %}
+                            📐 Rules leads by {{ "%.1f" | format(scoreboard.lead_margin_pct) }}%
+                        {% elif scoreboard.leader == 'ai' %}
+                            🤖 AI leads by {{ "%.1f" | format(scoreboard.lead_margin_pct) }}%
+                        {% else %}
+                            🤝 Tied!
+                        {% endif %}
+                    </div>
+
+                    <!-- Side by side comparison -->
+                    <div class="sb-compare">
+                        <div class="sb-trader {{ 'sb-winning' if scoreboard.leader == 'rules' else '' }}">
+                            <div class="sb-trader-name">📐 Rules</div>
+                            <div class="sb-balance {{ 'positive' if scoreboard.rules.return_pct >= 0 else 'negative' }}">
+                                {{ "%.2f" | format(scoreboard.rules.balance_sol) }} SOL
+                            </div>
+                            <div class="sb-return {{ 'positive' if scoreboard.rules.return_pct >= 0 else 'negative' }}">
+                                {{ "%+.2f" | format(scoreboard.rules.return_pct) }}%
+                            </div>
+                            <div class="sb-stats">
+                                <span>{{ scoreboard.rules.total_trades }} trades</span>
+                                <span>{{ "%.0f" | format(scoreboard.rules.win_rate) }}% WR</span>
+                            </div>
+                            {% if scoreboard.rules.open_position %}
+                            <div class="sb-position" style="color:{{ '#22c55e' if scoreboard.rules.open_position.side == 'long' else '#ef4444' }}">
+                                {{ scoreboard.rules.open_position.side | upper }} @ ${{ "%.2f" | format(scoreboard.rules.open_position.entry_price) }}
+                                {% if scoreboard.rules.open_position.unrealized_pnl_pct is not none %}
+                                <span>({{ "%+.1f" | format(scoreboard.rules.open_position.unrealized_pnl_pct) }}%)</span>
+                                {% endif %}
+                            </div>
+                            {% else %}
+                            <div class="sb-position" style="color:#333;">Flat</div>
+                            {% endif %}
+                        </div>
+                        <div class="sb-vs">VS</div>
+                        <div class="sb-trader {{ 'sb-winning' if scoreboard.leader == 'ai' else '' }}">
+                            <div class="sb-trader-name">🤖 AI</div>
+                            <div class="sb-balance {{ 'positive' if scoreboard.ai.return_pct >= 0 else 'negative' }}">
+                                {{ "%.2f" | format(scoreboard.ai.balance_sol) }} SOL
+                            </div>
+                            <div class="sb-return {{ 'positive' if scoreboard.ai.return_pct >= 0 else 'negative' }}">
+                                {{ "%+.2f" | format(scoreboard.ai.return_pct) }}%
+                            </div>
+                            <div class="sb-stats">
+                                <span>{{ scoreboard.ai.total_trades }} trades</span>
+                                <span>{{ "%.0f" | format(scoreboard.ai.win_rate) }}% WR</span>
+                            </div>
+                            {% if scoreboard.ai.open_position %}
+                            <div class="sb-position" style="color:{{ '#22c55e' if scoreboard.ai.open_position.side == 'long' else '#ef4444' }}">
+                                {{ scoreboard.ai.open_position.side | upper }} @ ${{ "%.2f" | format(scoreboard.ai.open_position.entry_price) }}
+                                {% if scoreboard.ai.open_position.unrealized_pnl_pct is not none %}
+                                <span>({{ "%+.1f" | format(scoreboard.ai.open_position.unrealized_pnl_pct) }}%)</span>
+                                {% endif %}
+                            </div>
+                            {% else %}
+                            <div class="sb-position" style="color:#333;">Flat</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% else %}
+                <div class="paper-card" style="color:#444;font-size:0.72rem;">Starting competition...</div>
+                {% endif %}
+            </div>
+
+            <!-- AI Analysis -->
+            <div class="panel-section">
+                <div class="panel-title">AI Analysis</div>
+                {% if ai_analysis and ai_analysis.market_commentary %}
+                <div class="ai-card">
+                    <div class="ai-header">
+                        <span class="ai-badge">🤖 Claude</span>
+                        {% if ai_analysis.bias %}
+                        <span class="direction-badge direction-{{ ai_analysis.bias }}">{{ ai_analysis.bias | upper }}</span>
+                        {% endif %}
+                    </div>
+                    <div class="ai-commentary">{{ ai_analysis.market_commentary }}</div>
+                    {% if ai_analysis.confidence %}
+                    <div class="ai-confidence">Confidence: {{ ai_analysis.confidence }}/10</div>
+                    {% endif %}
+                    {% if ai_analysis.trade_setup and ai_analysis.trade_setup.action != 'wait' %}
+                    <div class="trade-setup {{ 'short' if ai_analysis.trade_setup.action == 'short' else '' }}">
+                        <div style="font-size:0.7rem;font-weight:bold;margin-bottom:4px;color:{{ '#22c55e' if ai_analysis.trade_setup.action == 'long' else '#ef4444' }}">
+                            {{ ai_analysis.trade_setup.action | upper }}
+                        </div>
+                        {% if ai_analysis.trade_setup.entry %}
+                        <div class="setup-row"><span class="setup-label">Entry</span><span class="setup-value">${{ "%.2f" | format(ai_analysis.trade_setup.entry) }}</span></div>
+                        {% endif %}
+                        {% if ai_analysis.trade_setup.stop_loss %}
+                        <div class="setup-row"><span class="setup-label">SL</span><span class="setup-value" style="color:#ef4444">${{ "%.2f" | format(ai_analysis.trade_setup.stop_loss) }}</span></div>
+                        {% endif %}
+                        {% if ai_analysis.trade_setup.take_profit_1 %}
+                        <div class="setup-row"><span class="setup-label">TP1</span><span class="setup-value" style="color:#22c55e">${{ "%.2f" | format(ai_analysis.trade_setup.take_profit_1) }}</span></div>
+                        {% endif %}
+                        {% if ai_analysis.trade_setup.take_profit_2 %}
+                        <div class="setup-row"><span class="setup-label">TP2</span><span class="setup-value" style="color:#22c55e">${{ "%.2f" | format(ai_analysis.trade_setup.take_profit_2) }}</span></div>
+                        {% endif %}
+                        {% if ai_analysis.trade_setup.risk_reward %}
+                        <div class="setup-row"><span class="setup-label">R:R</span><span class="setup-value">{{ "%.1f" | format(ai_analysis.trade_setup.risk_reward) }}</span></div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+                {% else %}
+                <div class="ai-card" style="border-color:#1e1e2e;">
+                    <div class="ai-commentary" style="color:#444;font-size:0.72rem;">
+                        Waiting for first AI analysis cycle...
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Fundamental Analysis -->
+            {% if fundamental %}
+            <div class="panel-section">
+                <div class="panel-title">Fundamental Analysis</div>
+                <div style="padding:6px 8px;">
+                    {% set fb = fundamental.bias %}
+                    {% set fs = fundamental.score %}
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                        <span style="font-size:0.85rem;font-weight:bold;color:{{ '#22c55e' if fb == 'bullish' else '#ef4444' if fb == 'bearish' else '#f59e0b' }}">
+                            {{ fb | upper }} ({{ "%+d" | format(fs) }})
+                        </span>
+                        <div style="width:60%;height:6px;background:#1e1e2e;border-radius:3px;overflow:hidden;">
+                            <div style="width:{{ ((fs + 100) / 2) }}%;height:100%;background:{{ '#22c55e' if fs > 0 else '#ef4444' if fs < 0 else '#f59e0b' }};border-radius:3px;"></div>
+                        </div>
+                    </div>
+                    {% if fundamental.components %}
+                    {% for key, comp in fundamental.components.items() %}
+                    <div style="display:flex;justify-content:space-between;font-size:0.68rem;padding:2px 0;color:#666;">
+                        <span>{{ key | replace('_', ' ') | title }}</span>
+                        <span style="color:{{ '#22c55e' if comp.score > 10 else '#ef4444' if comp.score < -10 else '#888' }}">
+                            {{ "%+d" | format(comp.score) }}
+                        </span>
+                    </div>
+                    {% endfor %}
+                    {% endif %}
+                    {% if fundamental.summary %}
+                    <div style="font-size:0.62rem;color:#444;margin-top:4px;font-style:italic;">{{ fundamental.summary }}</div>
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+
+            <!-- Key Levels (refreshed by JS on TF change) -->
+            <div class="panel-section">
+                <div class="panel-title">Key Levels <span id="key-levels-tf" style="color:#444;font-size:0.62rem;font-weight:normal;">15m</span></div>
+                <div id="key-levels-list">
+                {% if sr_levels %}
+                    {% for level in sr_levels %}
+                    <div class="level-item level-{{ level.type }}">
+                        <span>${{ "%.2f" | format(level.level) }} <span style="color:#444">({{ level.type[0] | upper }})</span></span>
+                        <span style="color:#444;font-size:0.65rem">×{{ level.strength }}</span>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <div style="color:#333;font-size:0.72rem;padding:8px;">Computing…</div>
+                {% endif %}
+                </div>
+            </div>
+
+            <!-- Alerts -->
+            <div class="panel-section">
+                <div class="panel-title">Recent Alerts</div>
+                <div class="alert-list">
+                    {% if alerts %}
+                        {% for alert in alerts %}
+                        <div class="alert-item">
+                            <span class="alert-tier alert-tier-{{ alert.tier }}">{{ alert.tier }}</span>
+                            <span style="margin-left:4px;font-weight:bold;">{{ alert.confluence_score }}</span>
+                            <div class="alert-time">{{ alert.timestamp }}</div>
+                        </div>
+                        {% endfor %}
+                    {% else %}
+                        <div style="color:#333;font-size:0.72rem;padding:8px;">No alerts yet</div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const chartOpts = {
+            layout: { background: { color: '#0a0a0f' }, textColor: '#555', fontSize: 11 },
+            grid: { vertLines: { color: '#13131d' }, horzLines: { color: '#13131d' } },
+            crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+            rightPriceScale: { borderColor: '#1e1e2e' },
+            timeScale: { borderColor: '#1e1e2e', timeVisible: true },
+        };
+
+        // ===== MAIN CHART =====
+        const mainChart = LightweightCharts.createChart(document.getElementById('main-chart'), chartOpts);
+        const candleSeries = mainChart.addCandlestickSeries({
+            upColor: '#22c55e', downColor: '#ef4444',
+            borderDownColor: '#ef4444', borderUpColor: '#22c55e',
+            wickDownColor: '#ef4444', wickUpColor: '#22c55e',
+        });
+        const volumeSeries = mainChart.addHistogramSeries({
+            priceFormat: { type: 'volume' }, priceScaleId: 'vol',
+        });
+        mainChart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } });
+
+        // Overlay series
+        const emaFastLine = mainChart.addLineSeries({ color: '#f59e0b', lineWidth: 1, title: 'EMA 50' });
+        const emaSlowLine = mainChart.addLineSeries({ color: '#8b5cf6', lineWidth: 1, title: 'EMA 200' });
+        const bbUpperLine = mainChart.addLineSeries({ color: '#3b82f644', lineWidth: 1, lineStyle: 2 });
+        const bbLowerLine = mainChart.addLineSeries({ color: '#3b82f644', lineWidth: 1, lineStyle: 2 });
+        const vwapLine = mainChart.addLineSeries({ color: '#f97316', lineWidth: 1, lineStyle: 1, visible: false, title: 'VWAP' });
+
+        // S/R lines
+        let srLines = [];
+
+        // ===== RSI CHART =====
+        const rsiChart = LightweightCharts.createChart(document.getElementById('rsi-chart'), {
+            ...chartOpts,
+            rightPriceScale: { ...chartOpts.rightPriceScale, scaleMargins: { top: 0.1, bottom: 0.1 } },
+        });
+        const rsiLine = rsiChart.addLineSeries({ color: '#a78bfa', lineWidth: 1.5, priceFormat: { precision: 1, minMove: 0.1 } });
+
+        // RSI overbought/oversold lines
+        const rsi70 = rsiChart.addLineSeries({ color: '#ef444444', lineWidth: 1, lineStyle: 2, priceFormat: { precision: 0, minMove: 1 } });
+        const rsi30 = rsiChart.addLineSeries({ color: '#22c55e44', lineWidth: 1, lineStyle: 2, priceFormat: { precision: 0, minMove: 1 } });
+
+        // ===== MACD CHART =====
+        const macdChart = LightweightCharts.createChart(document.getElementById('macd-chart'), {
+            ...chartOpts,
+            rightPriceScale: { ...chartOpts.rightPriceScale, scaleMargins: { top: 0.1, bottom: 0.1 } },
+        });
+        const macdLine = macdChart.addLineSeries({ color: '#3b82f6', lineWidth: 1.5, priceFormat: { precision: 4, minMove: 0.0001 } });
+        const macdSignalLine = macdChart.addLineSeries({ color: '#f97316', lineWidth: 1, priceFormat: { precision: 4, minMove: 0.0001 } });
+        const macdHistogram = macdChart.addHistogramSeries({ priceFormat: { precision: 4, minMove: 0.0001 } });
+
+        // Sync crosshairs
+        function syncCharts(source, targets) {
+            source.subscribeCrosshairMove(param => {
+                if (param.time) {
+                    targets.forEach(t => t.setCrosshairPosition(undefined, param.time, t.series));
+                }
+            });
+        }
+        mainChart._series = candleSeries;
+        rsiChart.series = rsiLine;
+        macdChart.series = macdLine;
+
+        // Sync time scales
+        function syncTimeScales(...charts) {
+            charts.forEach((chart, i) => {
+                chart.timeScale().subscribeVisibleLogicalRangeChange(range => {
+                    if (range) {
+                        charts.forEach((other, j) => {
+                            if (i !== j) other.timeScale().setVisibleLogicalRange(range);
+                        });
+                    }
+                });
+            });
+        }
+        syncTimeScales(mainChart, rsiChart, macdChart);
+
+        let currentTf = '15m';
+
+        async function loadChart(tf) {
+            currentTf = tf;
+            try {
+                const [ohlcv, volume, indicators, levels] = await Promise.all([
+                    fetch(`/api/ohlcv?timeframe=${tf}`).then(r => r.json()),
+                    fetch(`/api/volume?timeframe=${tf}`).then(r => r.json()),
+                    fetch(`/api/indicators?timeframe=${tf}`).then(r => r.json()),
+                    fetch(`/api/levels?timeframe=${tf}`).then(r => r.json()),
+                ]);
+
+                if (ohlcv.length > 0) {
+                    candleSeries.setData(ohlcv);
+                    volumeSeries.setData(volume);
+                }
+
+                // Overlays
+                if (indicators.ema_fast) emaFastLine.setData(indicators.ema_fast);
+                if (indicators.ema_slow) emaSlowLine.setData(indicators.ema_slow);
+                if (indicators.bb_upper) bbUpperLine.setData(indicators.bb_upper);
+                if (indicators.bb_lower) bbLowerLine.setData(indicators.bb_lower);
+                if (indicators.vwap) vwapLine.setData(indicators.vwap);
+
+                // RSI
+                if (indicators.rsi && indicators.rsi.length > 0) {
+                    rsiLine.setData(indicators.rsi);
+                    // Draw 70/30 lines
+                    const rsiTimes = indicators.rsi;
+                    rsi70.setData(rsiTimes.map(p => ({ time: p.time, value: 70 })));
+                    rsi30.setData(rsiTimes.map(p => ({ time: p.time, value: 30 })));
+                }
+
+                // MACD
+                if (indicators.macd) macdLine.setData(indicators.macd);
+                if (indicators.macd_signal) macdSignalLine.setData(indicators.macd_signal);
+                if (indicators.macd_histogram) macdHistogram.setData(indicators.macd_histogram);
+
+                // S/R levels on main chart — render as visible zones (band low→high + center)
+                srLines.forEach(l => candleSeries.removePriceLine(l));
+                srLines = [];
+                if (levels.sr_levels) {
+                    levels.sr_levels.forEach(level => {
+                        const isSup = level.type === 'support';
+                        // Strength-based opacity: 1-2 touches faint, 5+ bold
+                        const strength = Math.min(level.strength || 1, 8);
+                        const alpha = Math.round(80 + (strength / 8) * 175);  // 80..255
+                        const aHex = alpha.toString(16).padStart(2, '0');
+                        const baseColor = isSup ? '34, 197, 94' : '239, 68, 68';     // green / red
+                        const solidColor = isSup ? '#22c55e' : '#ef4444';
+                        const bandColor  = isSup ? `#22c55e${aHex}` : `#ef4444${aHex}`;
+
+                        // Center line (solid, bold) — the level itself
+                        const center = candleSeries.createPriceLine({
+                            price: level.level,
+                            color: solidColor,
+                            lineWidth: strength >= 4 ? 2 : 1,
+                            lineStyle: LightweightCharts.LineStyle.Solid,
+                            axisLabelVisible: true,
+                            title: `${isSup ? 'S' : 'R'}${level.strength}`,
+                        });
+                        srLines.push(center);
+
+                        // Zone bounds (faint dashed) — only if zone has real width
+                        if (level.low && level.high && level.high - level.low > 0.01) {
+                            const lo = candleSeries.createPriceLine({
+                                price: level.low,  color: bandColor,
+                                lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed,
+                                axisLabelVisible: false, title: '',
+                            });
+                            const hi = candleSeries.createPriceLine({
+                                price: level.high, color: bandColor,
+                                lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed,
+                                axisLabelVisible: false, title: '',
+                            });
+                            srLines.push(lo, hi);
+                        }
+                    });
+                }
+
+                // Side panel Key Levels — refresh for active TF
+                const keyList = document.getElementById('key-levels-list');
+                const keyTf = document.getElementById('key-levels-tf');
+                if (keyTf) keyTf.textContent = tf;
+                if (keyList) {
+                    if (levels.sr_levels && levels.sr_levels.length) {
+                        // Sort descending by price for top-down reading
+                        const sorted = [...levels.sr_levels].sort((a, b) => b.level - a.level);
+                        keyList.innerHTML = sorted.map(l => `
+                            <div class="level-item level-${l.type}">
+                                <span>$${l.level.toFixed(2)} <span style="color:#444">(${l.type[0].toUpperCase()})</span></span>
+                                <span style="color:#444;font-size:0.65rem">×${l.strength}</span>
+                            </div>`).join('');
+                    } else {
+                        keyList.innerHTML = '<div style="color:#333;font-size:0.72rem;padding:8px;">No levels detected</div>';
+                    }
+                }
+
+                mainChart.timeScale().fitContent();
+            } catch (e) {
+                console.error('Chart load error:', e);
+            }
+        }
+
+        // Timeframe buttons
+        document.querySelectorAll('.tf-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tf-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                loadChart(btn.dataset.tf);
+            });
+        });
+
+        // Overlay toggles
+        document.getElementById('toggle-ema').addEventListener('click', function() {
+            this.classList.toggle('active');
+            const vis = this.classList.contains('active');
+            emaFastLine.applyOptions({ visible: vis });
+            emaSlowLine.applyOptions({ visible: vis });
+        });
+        document.getElementById('toggle-bb').addEventListener('click', function() {
+            this.classList.toggle('active');
+            const vis = this.classList.contains('active');
+            bbUpperLine.applyOptions({ visible: vis });
+            bbLowerLine.applyOptions({ visible: vis });
+        });
+        document.getElementById('toggle-vwap').addEventListener('click', function() {
+            this.classList.toggle('active');
+            vwapLine.applyOptions({ visible: this.classList.contains('active') });
+        });
+
+        // Initial load
+        loadChart('15m');
+
+        // Live price ticker — updates every 10s without full reload
+        let lastSolPrice = null;
+        async function updatePrices() {
+            try {
+                const data = await fetch('/api/prices').then(r => r.json());
+
+                // SOL price
+                const solPriceEl = document.getElementById('sol-price');
+                const solChangeEl = document.getElementById('sol-change');
+                if (data.sol_price) {
+                    const newPrice = data.sol_price;
+                    solPriceEl.textContent = '$' + newPrice.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+                    // Flash on price change
+                    if (lastSolPrice !== null && newPrice !== lastSolPrice) {
+                        const item = document.getElementById('sol-ticker');
+                        item.classList.remove('live-flash');
+                        void item.offsetWidth;
+                        item.classList.add('live-flash');
+                        solPriceEl.style.color = newPrice > lastSolPrice ? '#22c55e' : '#ef4444';
+                        setTimeout(() => { solPriceEl.style.color = '#fff'; }, 1500);
+                    }
+                    lastSolPrice = newPrice;
+                }
+                if (data.sol_change_24h != null) {
+                    solChangeEl.textContent = (data.sol_change_24h >= 0 ? '+' : '') + data.sol_change_24h.toFixed(1) + '%';
+                    solChangeEl.className = 'live-change ' + (data.sol_change_24h >= 0 ? 'positive' : 'negative');
+                }
+
+                // BTC price
+                const btcPriceEl = document.getElementById('btc-price');
+                const btcChangeEl = document.getElementById('btc-change');
+                if (data.btc_price) {
+                    btcPriceEl.textContent = '$' + data.btc_price.toLocaleString('en-US', {minimumFractionDigits: 0, maximumFractionDigits: 0});
+                }
+                if (data.btc_change_24h != null) {
+                    btcChangeEl.textContent = (data.btc_change_24h >= 0 ? '+' : '') + data.btc_change_24h.toFixed(1) + '%';
+                    btcChangeEl.className = 'live-change ' + (data.btc_change_24h >= 0 ? 'positive' : 'negative');
+                }
+
+                // Update timestamp
+                if (data.last_update) {
+                    document.getElementById('last-update').textContent = data.last_update;
+                }
+            } catch(e) {
+                console.error('Price update error:', e);
+            }
+        }
+
+        // Update prices every 10 seconds
+        setInterval(updatePrices, 10000);
+        updatePrices();
+
+        // Reload charts every 60 seconds (not full page)
+        setInterval(() => loadChart(currentTf), 60000);
+
+        // Resize
+        const ro = new ResizeObserver(() => {
+            const mainEl = document.getElementById('main-chart');
+            const rsiEl = document.getElementById('rsi-chart');
+            const macdEl = document.getElementById('macd-chart');
+            mainChart.applyOptions({ width: mainEl.clientWidth, height: mainEl.clientHeight });
+            rsiChart.applyOptions({ width: rsiEl.clientWidth, height: rsiEl.clientHeight });
+            macdChart.applyOptions({ width: macdEl.clientWidth, height: macdEl.clientHeight });
+        });
+        ro.observe(document.querySelector('.center-panel'));
+    </script>
+</body>
+</html>
