@@ -1,0 +1,20 @@
+[build]
+builder = "NIXPACKS"
+
+[deploy]
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 10
+
+# Web service — FastAPI behind a public URL
+[[services]]
+name = "api"
+startCommand = "uvicorn src.dashboard.app:app --host 0.0.0.0 --port $PORT --workers 2"
+
+[[services.healthcheck]]
+path = "/api/health"
+timeout = 30
+
+# Worker — long-running alerts evaluation loop
+[[services]]
+name = "alerts-worker"
+startCommand = "python -m src.workers.alerts_worker --interval 60"
