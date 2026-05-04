@@ -313,13 +313,26 @@ def _summarize(trades, eq_curve, timeframe, starting_eq, ending_eq) -> dict:
     gross_loss = abs(sum(p for p in pnl_usds if p < 0))
     pf = gross_profit / gross_loss if gross_loss > 0 else 999.0
 
-    bars_per_year = {"1m": 525960, "5m": 105192, "15m": 35040, "1h": 8760, "4h": 2190, "1d": 365}
-    ann_bars = bars_per_year.get(timeframe, 8760)
+    # Per-trade returns from the equity curve (one point appended per closed trade).
     rets = []
     for k in range(1, len(eqs)):
         if eqs[k - 1] > 0:
             rets.append((eqs[k] - eqs[k - 1]) / eqs[k - 1])
-    sharpe = (np.mean(rets) / np.std(rets)) * math.sqrt(ann_bars) if rets and np.std(rets) > 0 else 0.0
+
+    # Sharpe — annualize using the actual trade frequency, not bar frequency.
+    # rets[] is one return per trade, so the right factor is √(trades_per_year).
+    sharpe = 0.0
+    if rets and np.std(rets) > 0 and len(eq_curve) >= 2:
+        try:
+            from datetime import datetime
+            t0 = datetime.fromisoformat(str(eq_curve[0]["t"]).replace("Z", "+00:00"))
+            t1 = datetime.fromisoformat(str(eq_curve[-1]["t"]).replace("Z", "+00:00"))
+            years = max((t1 - t0).total_seconds() / (365.25 * 86400), 1e-6)
+            trades_per_year = len(rets) / years
+            sharpe = (np.mean(rets) / np.std(rets)) * math.sqrt(trades_per_year)
+        except Exception:
+            # Fall back to √N annualization (assumes the run spans 1 year)
+            sharpe = (np.mean(rets) / np.std(rets)) * math.sqrt(len(rets))
 
     longest = cur = 0
     for p in pnl_pcts:
