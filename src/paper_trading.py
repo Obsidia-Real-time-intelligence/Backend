@@ -10,6 +10,8 @@ from dataclasses import dataclass, field, asdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from src.services import persistence
+
 logger = logging.getLogger(__name__)
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -67,7 +69,10 @@ class PaperTrader:
         self._load_state()
 
     def _load_state(self):
-        """Load state from disk."""
+        """Load runtime state from disk (balance + open position only).
+
+        Closed-trade history is sourced from Supabase via persistence layer.
+        """
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         if STATE_FILE.exists():
             try:
@@ -80,20 +85,42 @@ class PaperTrader:
                 if pos:
                     self.position = Position(**pos)
 
-                self.closed_trades = [ClosedTrade(**t) for t in data.get("closed_trades", [])]
-                logger.info(f"Paper trader loaded: {self.balance_sol:.2f} SOL, {len(self.closed_trades)} past trades")
+                logger.info(f"Paper trader loaded: {self.balance_sol:.2f} SOL")
             except Exception as e:
                 logger.error(f"Failed to load paper trading state: {e}")
 
+        # Closed-trade history lives in Supabase — rebuild dataclass list from rows.
+        rows = persistence.load_recent_trades(strategy_key="rules", limit=200)
+        self.closed_trades = [
+            ClosedTrade(
+                side=r["side"],
+                entry_price=float(r["entry_price"]),
+                exit_price=float(r.get("exit_price") or 0),
+                size_sol=float(r.get("qty") or 0),
+                pnl_usd=float(r.get("pnl_usd") or 0),
+                pnl_pct=float(r.get("pnl_pct") or 0),
+                entry_time=r.get("opened_at") or "",
+                exit_time=r.get("closed_at") or "",
+                exit_reason=r.get("exit_reason") or "manual",
+                confluence_score=0,
+                confidence_pct=0.0,
+            )
+            for r in rows
+        ]
+        logger.info(f"Loaded {len(self.closed_trades)} historical trades from Supabase")
+
     def _save_state(self):
-        """Persist state to disk."""
+        """Persist live runtime state to disk (no trade history).
+
+        Trade ledger is the responsibility of Supabase. We only persist what
+        the bot needs to resume mid-trade after a restart.
+        """
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         data = {
             "initial_balance_sol": self.initial_balance_sol,
             "balance_sol": self.balance_sol,
             "total_trades": self.total_trades,
             "position": asdict(self.position) if self.position else None,
-            "closed_trades": [asdict(t) for t in self.closed_trades[-200:]],  # Keep last 200
         }
         STATE_FILE.write_text(json.dumps(data, indent=2))
 
@@ -378,6 +405,7 @@ class PaperTrader:
         fee_pct = ((entry_fee + exit_fee) / (half_size * pos.entry_price)) * 100
         pnl_pct -= fee_pct
 
+        exit_time_iso = datetime.utcnow().isoformat()
         self.closed_trades.append(ClosedTrade(
             side=pos.side,
             entry_price=pos.entry_price,
@@ -386,11 +414,23 @@ class PaperTrader:
             pnl_usd=round(pnl_usd, 2),
             pnl_pct=round(pnl_pct, 2),
             entry_time=pos.entry_time,
-            exit_time=datetime.utcnow().isoformat(),
+            exit_time=exit_time_iso,
             exit_reason="take_profit_1",
             confluence_score=pos.confluence_score,
             confidence_pct=pos.confidence_pct,
         ))
+        persistence.record_trade(
+            strategy_key="rules",
+            side=pos.side,
+            entry_price=pos.entry_price,
+            exit_price=tp1_price,
+            qty=half_size,
+            pnl_usd=round(pnl_usd, 2),
+            pnl_pct=round(pnl_pct, 2),
+            opened_at=pos.entry_time,
+            closed_at=exit_time_iso,
+            exit_reason="take_profit_1",
+        )
 
         # Update position: half size remaining, SL trailed to breakeven
         pos.size_sol = half_size
@@ -438,6 +478,7 @@ class PaperTrader:
         # Record close time for re-entry cooldown
         self._last_close_time = datetime.utcnow()
 
+        exit_time_iso = datetime.utcnow().isoformat()
         trade = ClosedTrade(
             side=pos.side,
             entry_price=pos.entry_price,
@@ -446,12 +487,24 @@ class PaperTrader:
             pnl_usd=round(pnl_usd, 2),
             pnl_pct=round(pnl_pct, 2),
             entry_time=pos.entry_time,
-            exit_time=datetime.utcnow().isoformat(),
+            exit_time=exit_time_iso,
             exit_reason=reason,
             confluence_score=pos.confluence_score,
             confidence_pct=pos.confidence_pct,
         )
         self.closed_trades.append(trade)
+        persistence.record_trade(
+            strategy_key="rules",
+            side=pos.side,
+            entry_price=pos.entry_price,
+            exit_price=exit_price,
+            qty=pos.size_sol,
+            pnl_usd=round(pnl_usd, 2),
+            pnl_pct=round(pnl_pct, 2),
+            opened_at=pos.entry_time,
+            closed_at=exit_time_iso,
+            exit_reason=reason,
+        )
         self.position = None
 
         emoji = "✅" if pnl_usd >= 0 else "❌"

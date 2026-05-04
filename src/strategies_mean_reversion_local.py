@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.services import persistence
+
 logger = logging.getLogger(__name__)
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -95,19 +97,37 @@ class MeanReversionTrader:
                 self.total_trades = data.get("total_trades", 0)
                 for name, pos in data.get("positions", {}).items():
                     self.positions[name] = MRPosition(**pos)
-                self.closed_trades = [MRClosedTrade(**t) for t in data.get("closed_trades", [])]
-                logger.info(f"MR trader loaded: {self.balance_sol:.2f} SOL, {len(self.closed_trades)} past trades, {len(self.positions)} open")
+                logger.info(f"MR trader loaded: {self.balance_sol:.2f} SOL, {len(self.positions)} open")
             except Exception as e:
                 logger.error(f"Failed to load MR state: {e}")
 
+        # Trade history from Supabase
+        rows = persistence.load_recent_trades(strategy_key="mean_reversion", limit=200)
+        self.closed_trades = [
+            MRClosedTrade(
+                strategy="bb_revert",
+                side=r["side"],
+                entry_price=float(r["entry_price"]),
+                exit_price=float(r.get("exit_price") or 0),
+                size_sol=float(r.get("qty") or 0),
+                pnl_usd=float(r.get("pnl_usd") or 0),
+                pnl_pct=float(r.get("pnl_pct") or 0),
+                entry_time=r.get("opened_at") or "",
+                exit_time=r.get("closed_at") or "",
+                exit_reason=r.get("exit_reason") or "manual",
+            )
+            for r in rows
+        ]
+        logger.info(f"Loaded {len(self.closed_trades)} historical MR trades from Supabase")
+
     def _save_state(self):
+        """Persist live runtime state only (no trade history)."""
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         data = {
             "initial_balance_sol": self.initial_balance_sol,
             "balance_sol": self.balance_sol,
             "total_trades": self.total_trades,
             "positions": {name: asdict(pos) for name, pos in self.positions.items()},
-            "closed_trades": [asdict(t) for t in self.closed_trades[-200:]],
         }
         MR_STATE_FILE.write_text(json.dumps(data, indent=2))
 
@@ -212,6 +232,7 @@ class MeanReversionTrader:
         sol_return = pos.size_sol + (pnl_usd / exit_price)
         self.balance_sol += sol_return
 
+        exit_time_iso = datetime.utcnow().isoformat()
         trade = MRClosedTrade(
             strategy=pos.strategy,
             side=pos.side,
@@ -221,10 +242,22 @@ class MeanReversionTrader:
             pnl_usd=round(pnl_usd, 2),
             pnl_pct=round(pnl_pct, 2),
             entry_time=pos.entry_time,
-            exit_time=datetime.utcnow().isoformat(),
+            exit_time=exit_time_iso,
             exit_reason=reason,
         )
         self.closed_trades.append(trade)
+        persistence.record_trade(
+            strategy_key="mean_reversion",
+            side=pos.side,
+            entry_price=pos.entry_price,
+            exit_price=exit_price,
+            qty=pos.size_sol,
+            pnl_usd=round(pnl_usd, 2),
+            pnl_pct=round(pnl_pct, 2),
+            opened_at=pos.entry_time,
+            closed_at=exit_time_iso,
+            exit_reason=reason,
+        )
 
         emoji = "+" if pnl_usd >= 0 else "-"
         logger.info(

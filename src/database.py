@@ -1,10 +1,18 @@
 from __future__ import annotations
+import re
 import sqlite3
 import json
 from datetime import datetime
 from pathlib import Path
 
+from src.services import persistence
+
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "trading_bot.db"
+
+_DIRECTION_RE = re.compile(
+    r"(?:Direction:</b>\s*|—\s*SOL\s+|—\s*)(BULLISH|BEARISH|NEUTRAL)", re.I
+)
+_PRICE_RE = re.compile(r"Price:\s*</?b>?\s*\$([\d.]+)")
 
 
 def get_connection() -> sqlite3.Connection:
@@ -84,30 +92,56 @@ def insert_signal(signal_type: str, symbol: str, value: float, details: dict | N
     conn.close()
 
 
-def insert_alert(tier: str, confluence_score: int, message: str, signals_summary: dict | None = None) -> int:
-    conn = get_connection()
-    cursor = conn.execute(
-        "INSERT INTO alerts (timestamp, tier, confluence_score, message, signals_summary, delivered) VALUES (?, ?, ?, ?, ?, 0)",
-        (datetime.utcnow().isoformat(), tier, confluence_score, message, json.dumps(signals_summary) if signals_summary else None),
+def insert_alert(tier: str, confluence_score: int, message: str, signals_summary: dict | None = None) -> int | None:
+    """Persist an alert to Supabase. Returns the new alert id or None.
+
+    Local SQLite alerts table is no longer written — Supabase is canonical.
+    """
+    side = None
+    price = None
+    if (m := _DIRECTION_RE.search(message or "")):
+        d = m.group(1).upper()
+        side = "long" if d == "BULLISH" else "short" if d == "BEARISH" else None
+    if (m := _PRICE_RE.search(message or "")):
+        try:
+            price = float(m.group(1))
+        except ValueError:
+            price = None
+    if not side or not price:
+        return None
+
+    return persistence.record_alert(
+        strategy_key="rules",
+        side=side,
+        price=price,
+        ai_summary=message,
+        ai_confidence=confluence_score,
+        delivered_channels=["telegram"],
     )
-    alert_id = cursor.lastrowid
-    conn.commit()
-    conn.close()
-    return alert_id
 
 
-def mark_alert_delivered(alert_id: int):
-    conn = get_connection()
-    conn.execute("UPDATE alerts SET delivered = 1 WHERE id = ?", (alert_id,))
-    conn.commit()
-    conn.close()
+def mark_alert_delivered(alert_id):
+    """No-op — alerts now live in Supabase (delivered_channels[] handles this)."""
+    return
 
 
 def get_recent_alerts(limit: int = 50) -> list[dict]:
-    conn = get_connection()
-    rows = conn.execute("SELECT * FROM alerts ORDER BY timestamp DESC LIMIT ?", (limit,)).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    """Read recent alerts from Supabase (no local cache)."""
+    try:
+        sb = persistence.get_supabase() if hasattr(persistence, "get_supabase") else None
+        if sb is None:
+            from src.services.supabase_client import get_supabase
+            sb = get_supabase()
+        res = (
+            sb.table("alerts")
+            .select("*")
+            .order("fired_at", desc=True)
+            .limit(limit)
+            .execute()
+        )
+        return res.data or []
+    except Exception:
+        return []
 
 
 def get_recent_signals(limit: int = 100) -> list[dict]:

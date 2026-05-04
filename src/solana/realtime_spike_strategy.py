@@ -30,6 +30,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from src.services import persistence
+
 import httpx
 
 logger = logging.getLogger("realtime_spike")
@@ -251,6 +253,7 @@ class RealtimeSpikeStrategy:
         pnl_usd = pnl_sol * buy_price
         pnl_pct = (sol_received / pos.sol_amount - 1) * 100
 
+        exit_time_iso = datetime.now(timezone.utc).isoformat()
         trade = SpikeClosedTrade(
             direction=pos.direction,
             sell_price=pos.sell_price,
@@ -260,11 +263,31 @@ class RealtimeSpikeStrategy:
             pnl_usd=round(pnl_usd, 2),
             pnl_pct=round(pnl_pct, 4),
             entry_time=pos.entry_time,
-            exit_time=datetime.now(timezone.utc).isoformat(),
+            exit_time=exit_time_iso,
             hold_seconds=hold_seconds,
             exit_reason=reason,
         )
         self.closed_trades.append(trade)
+        # Spike sells high then buys back lower → it's effectively a short.
+        # Map to (entry_price, exit_price) on the short side.
+        if pos.direction == "sold_top":
+            spike_side = "short"
+            entry_p, exit_p = pos.sell_price, buy_price
+        else:
+            spike_side = "long"
+            entry_p, exit_p = buy_price, pos.sell_price
+        persistence.record_trade(
+            strategy_key="spike",
+            side=spike_side,
+            entry_price=entry_p,
+            exit_price=exit_p,
+            qty=pos.sol_amount,
+            pnl_usd=round(pnl_usd, 2),
+            pnl_pct=round(pnl_pct, 4),
+            opened_at=pos.entry_time,
+            closed_at=exit_time_iso,
+            exit_reason=reason,
+        )
 
         emoji = "+" if pnl_sol > 0 else "-"
         logger.info(
@@ -342,30 +365,54 @@ class RealtimeSpikeStrategy:
                 data = json.loads(state_file.read_text())
                 if data.get("position"):
                     self.position = SpikePosition(**data["position"])
-                self.closed_trades = [SpikeClosedTrade(**t) for t in data.get("closed_trades", [])]
                 self.total_trades = data.get("total_trades", 0)
             except Exception as e:
                 logger.error(f"Failed to load spike state: {e}")
 
+        # Trade history from Supabase
+        rows = persistence.load_recent_trades(strategy_key="spike", limit=500)
+        self.closed_trades = []
+        for r in rows:
+            entry_p = float(r["entry_price"])
+            exit_p = float(r.get("exit_price") or 0)
+            qty = float(r.get("qty") or 0)
+            # Reverse the side→direction mapping done in record_trade
+            if r["side"] == "short":
+                direction = "sold_top"
+                sell_p, buy_p = entry_p, exit_p
+            else:
+                direction = "bought_bottom"
+                sell_p, buy_p = exit_p, entry_p
+            self.closed_trades.append(
+                SpikeClosedTrade(
+                    direction=direction,
+                    sell_price=sell_p,
+                    buy_price=buy_p,
+                    sol_amount=qty,
+                    pnl_sol=0.0,
+                    pnl_usd=float(r.get("pnl_usd") or 0),
+                    pnl_pct=float(r.get("pnl_pct") or 0),
+                    entry_time=r.get("opened_at") or "",
+                    exit_time=r.get("closed_at") or "",
+                    hold_seconds=0,
+                    exit_reason=r.get("exit_reason") or "manual",
+                )
+            )
+        logger.info(f"Loaded {len(self.closed_trades)} historical spike trades from Supabase")
+
     def _save_state(self):
+        """Persist live runtime state only (no trade history)."""
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         state_file = DATA_DIR / "realtime_spike_state.json"
         data = {
             "position": asdict(self.position) if self.position else None,
-            "closed_trades": [asdict(t) for t in self.closed_trades[-500:]],
             "total_trades": self.total_trades,
         }
         state_file.write_text(json.dumps(data, indent=2))
 
     def _log_trade(self, trade: SpikeClosedTrade):
-        trades = []
-        if SPIKE_LOG.exists():
-            try:
-                trades = json.loads(SPIKE_LOG.read_text())
-            except Exception:
-                pass
-        trades.append(asdict(trade))
-        SPIKE_LOG.write_text(json.dumps(trades, indent=2))
+        # No-op — trade history lives in Supabase via persistence.record_trade
+        return
 
     async def close(self):
         if self._client:
