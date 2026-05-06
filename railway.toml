@@ -2,19 +2,16 @@
 builder = "NIXPACKS"
 
 [deploy]
+# main.py runs the bot orchestrator + uvicorn dashboard in a single process.
+# It honors $PORT (Railway-injected). Collectors, spike loop, MR loop,
+# AI confluence, and paper-trading all run inside this process — so the
+# `web` and `bot` are the same service.
+#
+# The alerts-worker (user-defined Supabase strategies) runs as a separate
+# Railway service — add it via the dashboard with this start command:
+#     python -m src.workers.alerts_worker --interval 60
+startCommand = "python main.py"
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 10
-
-# Web service — FastAPI behind a public URL
-[[services]]
-name = "api"
-startCommand = "uvicorn src.dashboard.app:app --host 0.0.0.0 --port $PORT --workers 2"
-
-[[services.healthcheck]]
-path = "/api/health"
-timeout = 30
-
-# Worker — long-running alerts evaluation loop
-[[services]]
-name = "alerts-worker"
-startCommand = "python -m src.workers.alerts_worker --interval 60"
+healthcheckPath = "/api/health"
+healthcheckTimeout = 30

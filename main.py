@@ -8,6 +8,7 @@ runs AI analysis, sends alerts via Telegram, and serves a web dashboard.
 
 import asyncio
 import logging
+import os
 import signal
 import sys
 import time
@@ -698,7 +699,8 @@ async def run_bot_and_dashboard():
 
     dash_config = CONFIG.get("dashboard", {})
     host = dash_config.get("host", "0.0.0.0")
-    port = dash_config.get("port", 8000)
+    # Railway / Heroku / Fly inject PORT — honor it, fall back to config/8000.
+    port = int(os.environ.get("PORT", dash_config.get("port", 8000)))
 
     config = uvicorn.Config(dashboard_app, host=host, port=port, log_level="warning")
     server = uvicorn.Server(config)
@@ -709,9 +711,15 @@ async def run_bot_and_dashboard():
 
     logger.info(f"Dashboard: http://localhost:{port}")
 
+    # User-strategy alerts worker — evaluates `live` Supabase strategies every
+    # 60s and fires Telegram alerts. Folded into the same process so one
+    # Railway service runs everything (system bots + dashboard + user alerts).
+    from src.workers.alerts_worker import loop_forever as alerts_loop
+
     await asyncio.gather(
         bot.start(),
         server.serve(),
+        alerts_loop(60),
     )
 
 
